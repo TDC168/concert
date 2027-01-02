@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>演唱會開賣時間</title>
+<style>
+:root{--bg:#f6f5f2;--card:#fff;--ink:#1d1c1a;--mut:#6b6862;--line:#e0ddd6;--hot:#b3261e;--hotbg:#fdecea;--acc:#1f5f5b;--accbg:#e3f0ee}
+@media (prefers-color-scheme:dark){:root{--bg:#171716;--card:#222120;--ink:#eeece7;--mut:#a5a19a;--line:#383634;--hot:#ff9a90;--hotbg:#43211e;--acc:#86cfc8;--accbg:#1d3836}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Microsoft JhengHei","PingFang TC",system-ui,sans-serif}
+main{max-width:980px;margin:0 auto;padding:24px 16px 60px}
+h1{font-size:26px;margin:0}h2{font-size:19px;margin:32px 0 10px}h2 small{font-weight:400;color:var(--mut);font-size:14px}
+a{color:var(--acc)}.mut{color:var(--mut);font-size:14px}
+.warn{background:var(--hotbg);color:var(--hot);padding:8px 12px;border-radius:8px;margin-top:10px;font-size:14px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:16px}
+button,select,input[type=search],input[type=text]{font:inherit;font-size:15px;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:7px 13px}
+button{cursor:pointer}button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:var(--bg)}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+input[type=search]{flex:1;min-width:150px}
+details{margin-top:12px;border:1px solid var(--line);border-radius:8px;padding:9px 13px;background:var(--card)}summary{cursor:pointer}
+.chips{display:flex;flex-wrap:wrap;gap:7px;margin:10px 0}.chip{background:var(--accbg);border-radius:8px;padding:3px 5px 3px 11px}
+.chip button{border:0;background:none;padding:0 7px;color:var(--mut)}
+.show{display:grid;grid-template-columns:180px 1fr auto;gap:4px 18px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:13px 16px;margin-bottom:8px;align-items:center}
+.when span{white-space:nowrap}.when b{display:block;font-size:19px;font-variant-numeric:tabular-nums;line-height:1.3}.when span{font-size:14px;color:var(--mut)}
+.soon .when span{color:var(--hot);font-weight:600}
+.t{font-weight:600;overflow-wrap:anywhere}.tag{font-size:13px;background:var(--accbg);color:var(--acc);border-radius:5px;padding:1px 7px;margin-right:6px;font-weight:400;white-space:nowrap}
+.tag.new{background:var(--hotbg);color:var(--hot)}
+.act{display:flex;flex-direction:column;gap:6px;text-align:center;font-size:14px;white-space:nowrap}
+.act a{text-decoration:none;border:1px solid var(--line);border-radius:8px;padding:5px 12px}.act a.go{background:var(--acc);border-color:var(--acc);color:var(--bg)}
+.news li{margin:5px 0;overflow-wrap:anywhere}.news ul{margin:4px 0 12px;padding-left:20px}
+.empty{color:var(--mut);padding:12px 0}
+@media (max-width:640px){.show{grid-template-columns:1fr}.act{flex-direction:row}.act a{flex:1}}
+</style>
+</head>
+<body>
+<main>
+<h1>演唱會開賣時間</h1>
+<div class="mut" id="upd"></div>
+<div id="warn"></div>
+<div class="bar" id="tabs"></div>
+<div class="bar"><input type="search" id="q" placeholder="搜尋節目、場地、主辦" aria-label="搜尋">
+<label class="mut">排序 <select id="sort"><option value="sale">開賣時間</option><option value="show">演出日期：近到遠</option><option value="showd">演出日期：遠到近</option></select></label></div>
+<div class="bar"><label class="mut"><input type="checkbox" id="north"> 只看雙北</label><label class="mut"><input type="checkbox" id="major"> 樂團只看主要樂團</label></div>
+<details><summary>追蹤的歌手（<span id="an"></span>）</summary><div class="chips" id="chips"></div>
+<form class="bar" id="add" style="margin-top:0"><input type="text" id="name" placeholder="新增歌手，別名用 | 分隔" aria-label="新增歌手"><button>新增</button><button type="button" id="reset">還原名單</button></form>
+<p class="mut">在這裡增減會馬上套用，只存在這個瀏覽器。<span class="local">要讓新歌手也搜尋新聞，請把名字加進同資料夾的「歌手名單.txt」。</span></p></details>
+<div id="out"></div>
+<details><summary>資料來源</summary><div id="src" class="mut"></div>
+<p class="mut">KKTIX、ibon 擋程式讀取，全家沒有抓，這三家只能靠上面的新聞補，可能會漏。拓元、iNDIEVOX 只抓得到節目，開賣時間要點進去看。開賣時間是從網頁文字自動判讀的，買票前請以售票網站為準。</p></details>
+</main>
+<script src="data.js"></script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id), D = window.DATA;
+const LOCAL = location.protocol === 'file:';  // 網路版不顯示只有本機能用的說明
+if (!LOCAL) document.querySelectorAll('.local').forEach(e => e.remove());
+const KEY = 'concert_artists', WD = '日一二三四五六';
+const store = {get(k){try{return JSON.parse(localStorage.getItem(k))}catch{return null}}, set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}, del(k){try{localStorage.removeItem(k)}catch{}}};
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const safe = u => /^https?:\/\//.test(u) ? esc(u) : '#';
+let artists = store.get(KEY) || (D ? D.artists : []), tab = store.get('concert_tab') || 'mine';
+$('major').checked = store.get('concert_major') !== false;
+$('north').checked = store.get('concert_north') !== false;
+$('sort').value = store.get('concert_sort') || 'sale';
+
+// 跟 update.py 的 matches() 同一套規則
+function nameHit(names, t) {
+  return names.some(n => /^[\x00-\x7f]+$/.test(n)
+    ? new RegExp('(?<![A-Za-z])' + n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![A-Za-z])', 'i').test(t)
+    : n === '小宇' ? /小宇(?!宙)/.test(t) : t.includes(n));
+}
+const ORCH = /交響|管[弦絃]樂|愛樂|philharmoni|symphon|orchestra/i;
+const MAJOR = /國家交響樂團|NSO|臺北市立交響樂團|TSO|國立臺灣交響樂團|NTSO|高雄市愛樂文化|高雄市交響樂團|長榮交響樂團|灣聲樂團|愛樂管[弦絃]樂團|(柏林|維也納|捷克|倫敦|紐約|洛杉磯|以色列|聖彼得堡|慕尼黑|巴黎|鹿特丹|首爾|香港|皇家|布達佩斯|廣播|BBC|NHK).{0,8}(愛樂|交響|管[弦絃])|大會堂管[弦絃]/i;
+// 熱門 = 在大場館的音樂演出；見面會、課程、專車、加購、球賽不算
+const BIG = /大巨蛋|小巨蛋|流行音樂中心|北流|國際會議中心|TICC|南港展覽館|南港國際展演中心|Zepp|新莊體育館|新北市工商展覽|[台臺]灣大學綜合體育館|[台臺]大(?:綜合)?體育館|Legacy ?T[EA]RA|大佳河濱|Taipei (?:Arena|Dome|Music Center)/i;
+const NOTMUSIC = /見面會|fan-? ?meeting|photo event|課程|專車|周邊|加購|VIP Upgrade|尾牙|慶典活動|party|交流賽|賽事/i;
+const JUNK = /課程|專車|周邊|加購|VIP Upgrade|交流賽|賽事|TPBL|蛋黃酥|電影《|全新巧虎/i;
+const isHot = s => s.kind !== 'orchestra' && BIG.test(s.place) && !NOTMUSIC.test(s.title);
+const whoOf = s => artists.filter(a => nameHit(a, s.title)).map(a => a[0]);
+const isOrch = s => s.kind === 'orchestra' || ORCH.test(s.title);
+const fd = d => d ? `${+d.slice(5,7)}/${+d.slice(8,10)}（${WD[new Date(d.slice(0,10) + 'T00:00:00Z').getUTCDay()]}）` : '';
+const fy = d => d ? (d.slice(0,4) + '/' + fd(d)) : '日期未公布';
+const left = ms => { const m = Math.max(0, Math.floor(ms / 6e4)), d = Math.floor(m / 1440), h = Math.floor(m % 1440 / 60);
+  return d ? `還有 ${d} 天 ${h} 小時` : h ? `還有 ${h} 小時 ${m % 60} 分` : `還有 ${m % 60} 分鐘`; };
+const gt = d => d.toISOString().replace(/[-:]|\.\d{3}/g, '');
+function cal(s, x) {
+  const a = new Date(x.t), b = new Date(+a + 18e5);
+  return 'https://calendar.google.com/calendar/render?' + new URLSearchParams({action:'TEMPLATE', text:`搶票：${s.title}`,
+    dates:`${gt(a)}/${gt(b)}`, details:`${x.k}｜${s.src}\n${s.url}\n演出：${fy(s.from)} ${s.place}`});
+}
+function card(s, mode, now) {
+  const nx = s.sales.find(x => new Date(x.t) > now), who = whoOf(s), last = s.sales.at(-1);
+  const isNew = s.new && now - new Date(s.new + 'T00:00:00+08:00') < 7 * 864e5;
+  const when = mode === 'soon' ? `<b>${fd(nx.t)} ${nx.t.slice(11,16)}</b><span>${left(new Date(nx.t) - now)}</span>`
+    : mode === 'on' ? `<b>已開賣</b><span>${fd(last.t)} 起</span>` : `<b>${s.nosale ? '點進去看' : '沒寫時間'}</b><span>開賣時間</span>`;
+  const range = fy(s.from) + (s.to && s.to !== s.from ? ' – ' + fd(s.to) : '');
+  const price = s.price && s.price[1] ? '$' + [...new Set(s.price)].join('–') : '';
+  const more = mode === 'soon' ? s.sales.filter(x => new Date(x.t) > now).map(x => `${x.k} ${fd(x.t)} ${x.t.slice(11,16)}`).join('；') : '';
+  return `<div class="show ${mode}"><div class="when">${when}</div><div><div class="t">${isNew ? '<span class="tag new">新</span>' : ''}${who.map(w => `<span class="tag">${esc(w)}</span>`).join('')}${esc(s.title)}</div>
+<div class="mut">演出 ${esc([range, s.place || (s.area ? '' : '地點請看節目頁'), price, s.src].filter(Boolean).join('・'))}</div>${more ? `<div class="mut">${esc(more)}</div>` : ''}</div>
+<div class="act"><a class="go" href="${safe(s.url)}" target="_blank" rel="noopener noreferrer">${mode === 'on' ? '買票' : '看節目'}</a>${mode === 'soon' ? `<a href="${esc(cal(s, nx))}" target="_blank" rel="noopener noreferrer">加到行事曆</a>` : ''}</div></div>`;
+}
+const TABS = {mine:'精選', artist:'我的歌手', hot:'熱門演出', orch:'交響樂團', all:'全部音樂'};
+function render() {
+  const now = new Date(), today = new Date(+now + 288e5).toISOString().slice(0,10), q = $('q').value.trim().toLowerCase();
+  $('tabs').innerHTML = Object.entries(TABS).map(([k, v]) => `<button data-tab="${k}" aria-pressed="${k === tab}">${v}</button>`).join('');
+  $('an').textContent = artists.length + ' 位';
+  $('chips').innerHTML = artists.map((a, i) => `<span class="chip">${esc(a[0])}<button data-del="${i}" aria-label="移除 ${esc(a[0])}">✕</button></span>`).join('');
+  const L = D.shows.filter(s => {
+    if (s.to && s.to < today) return false;
+    if (q && !(s.title + s.place + (s.org || '') + s.src).toLowerCase().includes(q)) return false;
+    const a = whoOf(s).length > 0;
+    if (JUNK.test(s.title) || ($('north').checked && s.area === 'out')) return false;
+    const o = isOrch(s) && (!$('major').checked || MAJOR.test(s.title + ' ' + (s.org || '')));
+    return tab === 'all' || {mine: a || o || isHot(s), artist: a, hot: isHot(s), orch: o}[tab];
+  });
+  const soon = [], on = [], un = [];
+  for (const s of L) (s.sales.some(x => new Date(x.t) > now) ? soon : s.sales.length ? on : un).push(s);
+  const nxt = s => s.sales.find(x => new Date(x.t) > now).t, byShow = (a, b) => (a.from || '9').localeCompare(b.from || '9');
+  const by = $('sort').value, T = t => +new Date(t);
+  const order = by === 'show' ? byShow : by === 'showd' ? (a, b) => (b.to || '0').localeCompare(a.to || '0') : null;
+  soon.sort(order || ((a, b) => T(nxt(a)) - T(nxt(b))));           // 最快開賣的在前
+  on.sort(order || ((a, b) => T(b.sales.at(-1).t) - T(a.sales.at(-1).t)));  // 最近開賣的在前
+  un.sort(order || byShow);
+  const sec = (h, n, l, m, e) => `<h2>${h} <small>${l.length} 場${n}</small></h2>` + (l.map(s => card(s, m, now)).join('') || `<div class="empty">${e}</div>`);
+  let h = sec('即將開賣', '', soon, 'soon', tab === 'all' ? '目前沒有。' : '這個分頁目前沒有公布新的開賣時間。切到「全部音樂」可以看其他節目。');
+  if (tab === 'mine' || tab === 'artist') {
+    const g = artists.map(a => [a[0], D.news.filter(n => nameHit(a, n.title)).slice(0, 3)]).filter(x => x[1].length);
+    h += `<h2>售票新聞 <small>近 45 天，補 KKTIX、ibon 的漏</small></h2><div class="news">` + (g.map(([w, l]) => `<b>${esc(w)}</b><ul>` +
+      l.map(n => `<li><a href="${safe(n.url)}" target="_blank" rel="noopener noreferrer">${esc(n.title)}</a> <span class="mut">${fd(n.at)}</span></li>`).join('') + '</ul>').join('') || '<div class="empty">沒有相關新聞。</div>') + '</div>';
+  }
+  h += sec('已開賣', '，不代表還有票', on, 'on', '沒有。') + sec('開賣時間沒抓到', '', un, 'un', '沒有。');
+  $('out').innerHTML = h;
+}
+if (!D) $('out').textContent = LOCAL ? '還沒有資料，請先執行「打開演唱會.bat」。' : '資料讀取失敗，請重新整理。';
+else {
+  const age = (Date.now() - new Date(D.updated)) / 36e5, bad = D.sources.filter(s => !s.ok);
+  $('upd').textContent = `更新時間 ${fy(D.updated)} ${D.updated.slice(11,16)}` + (LOCAL ? '。用「打開演唱會.bat」開啟會自動抓新資料，約 1～2 分鐘後畫面自己換新' : '');
+  const w = [];
+  if (age > 26) w.push('資料超過一天沒更新' + (LOCAL ? '，請執行「打開演唱會.bat」。' : '，開賣時間可能有變。'));
+  if (bad.length) w.push('這次沒抓到：' + bad.map(s => s.name + (s.at ? `（用 ${fd(s.at)} 的舊資料）` : '')).join('、'));
+  $('warn').innerHTML = w.map(x => `<div class="warn">${esc(x)}</div>`).join('');
+  $('src').textContent = D.sources.map(s => `${s.name} ${s.n} 筆`).join('・');
+  document.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.tab) { tab = b.dataset.tab; store.set('concert_tab', tab); }
+    else if (b.dataset.del) { artists = artists.filter((_, i) => i !== +b.dataset.del); store.set(KEY, artists); }
+    else if (b.id === 'reset') { artists = D.artists; store.del(KEY); }
+    else return;
+    render();
+  });
+  $('add').addEventListener('submit', e => { e.preventDefault();
+    const n = $('name').value.split('|').map(x => x.trim()).filter(Boolean);
+    if (n.length && !artists.some(a => a[0] === n[0])) { artists = [...artists, n]; store.set(KEY, artists); }
+    $('name').value = ''; render(); });
+  $('q').addEventListener('input', render);
+  for (const k of ['major', 'north']) $(k).addEventListener('change', () => { store.set('concert_' + k, $(k).checked); render(); });
+  $('sort').addEventListener('change', () => { store.set('concert_sort', $('sort').value); render(); });
+  render();
+  // 背景資料換新了就重新載入（打字中先不動）
+  setInterval(() => {
+    const s = document.createElement('script');
+    s.src = 'data.js?' + Date.now();
+    s.onload = () => { s.remove(); if (window.DATA.updated !== D.updated && !$('q').value && !$('name').value) location.reload(); };
+    s.onerror = () => s.remove();
+    document.head.append(s);
+  }, LOCAL ? 1e4 : 3e5);
+}
+</script>
+</body>
+</html>
